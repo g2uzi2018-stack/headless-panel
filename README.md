@@ -9,6 +9,17 @@
 - 开放网络按 `Enter` 直接连接。WPA/WPA2/WPA3 Personal 网络进入密码框，输入时只显示圆点。`Backspace` 删除，`Esc` 取消，`Enter` 提交并回到列表。WPA3 需要网卡和驱动支持。企业认证和手动输入隐藏 SSID 暂不支持。
 - 15 秒无按键就把画面刷黑。第一键只唤醒，未提交的密码留在内存中，已提交的连接继续。原厂 MINI 的背光接固定 3.3 V，因此刷黑后背光仍有供电。
 
+## Windows 实体屏演示
+
+将小屏接到 Windows，关闭占用其串口的程序，在仓库目录运行：
+
+```powershell
+py -m pip install Pillow pyserial
+py preview_windows.py --seconds 120
+```
+
+保持终端焦点，用方向键、`Enter` 和 `Esc` 操作实体屏。选择 `Workshop-5G` 后输入示例密码 `12345678`，可查看转圈和连接成功图标。电量与网络均为示例数据。演示结束后释放串口，小屏会回到出厂待机状态。可通过 `--port COM6` 指定串口。
+
 ## Ubuntu 安装
 
 按下列路径安装，就能直接使用仓库里的 systemd 单元。接入 MSU2 MINI 和一把专用于面板的 USB 键盘。
@@ -57,5 +68,6 @@ journalctl -u headless-panel -f
 
 ## 参考
 
+- [MSU2 系列可编程 USB 屏幕使用及开发指南](docs/使用及开发指南-MSU2系列可编程USB屏幕.pdf)
 - [MSU2 MINI 显示协议](https://github.com/kxn/msu2-ip-display/blob/master/docs/msu2-protocol-and-flash-layout.md#lcd-显示命令)
 - [NetworkManager 1.36 D-Bus API](https://networkmanager.dev/docs/api/1.36.0/)

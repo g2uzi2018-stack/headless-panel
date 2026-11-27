@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
 import uuid
 
 from dbus_next import BusType, DBusError, Variant
 from dbus_next.aio import MessageBus, ProxyInterface
+
+from panel import Network, WifiError
 
 NM_BUS = "org.freedesktop.NetworkManager"
 NM_PATH = "/org/freedesktop/NetworkManager"
@@ -54,26 +55,6 @@ _VANISHED_DBUS_ERRORS = {
     "org.freedesktop.DBus.Error.UnknownInterface",
     "org.freedesktop.DBus.Error.UnknownMethod",
 }
-
-
-class WifiError(RuntimeError):
-    """Raised when a Wi-Fi operation fails."""
-
-
-@dataclass(frozen=True)
-class Network:
-    """Represents a visible Wi-Fi network deduplicated by SSID and security."""
-
-    path: str
-    ssid: str
-    raw_ssid: bytes
-    strength: int
-    security: str
-    connected: bool
-
-    @property
-    def key(self) -> tuple[bytes, str]:
-        return (self.raw_ssid, self.security)
 
 
 def _classify_security(flags: int, wpa_flags: int, rsn_flags: int) -> str:
