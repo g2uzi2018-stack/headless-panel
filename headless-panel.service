@@ -1,0 +1,15 @@
+[Unit]
+Description=MSU2 MINI headless status panel
+After=NetworkManager.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/default/headless-panel
+WorkingDirectory=/opt/headless-panel
+ExecStart=/opt/headless-panel/.venv/bin/python -B /opt/headless-panel/main.py
+RuntimeDirectory=headless-panel
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
