@@ -30,8 +30,10 @@ class Network:
 
 
 class Panel:
-    def __init__(self):
-        self.deadline = monotonic() + SLEEP_SECONDS
+    def __init__(self, *, battery_enabled=True, idle_timeout=SLEEP_SECONDS):
+        self.battery_enabled = battery_enabled
+        self.idle_timeout = idle_timeout
+        self.deadline = monotonic() + idle_timeout if idle_timeout else None
         self.page = "home"
         self.focus = 0
         self.wifi = None
@@ -58,19 +60,20 @@ class Panel:
             self.selected = networks[0].key if networks else None
 
     def key(self, key, text, repeat):
-        now = monotonic()
-        if self.deadline <= now:
-            if not repeat:
-                self.deadline = now + SLEEP_SECONDS
-            return
-        self.deadline = now + SLEEP_SECONDS
+        if self.deadline is not None:
+            now = monotonic()
+            if self.deadline <= now:
+                if not repeat:
+                    self.deadline = now + self.idle_timeout
+                return
+            self.deadline = now + self.idle_timeout
         if repeat and key in {"enter", "escape"}:
             return
 
         if self.page == "home":
             if key == "left":
                 self.focus = 0
-            elif key == "right":
+            elif key == "right" and self.battery_enabled:
                 self.focus = 1
             elif key == "enter":
                 self.page = "battery" if self.focus else "networks"
@@ -145,7 +148,8 @@ class Panel:
 
         ssid = self.password_network.ssid if self.page == "password" else current.ssid if current else None
         return View(
-            awake=self.deadline > now, page=self.page, focus=self.focus,
+            awake=self.deadline is None or self.deadline > now, page=self.page, focus=self.focus,
+            battery_enabled=self.battery_enabled, active_ssid=active.ssid if active else None,
             signal=active.strength if active else None, battery_present=self.battery_present,
             percent=self.percent, ssid=ssid, strength=current.strength if current else 0,
             secured=bool(current and current.security != "open"), status=status,

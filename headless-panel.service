@@ -1,5 +1,6 @@
 [Unit]
 Description=MSU2 MINI headless status panel
+Wants=NetworkManager.service
 After=NetworkManager.service
 
 [Service]

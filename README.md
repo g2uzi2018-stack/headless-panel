@@ -7,7 +7,7 @@
 - 主页用 `←` `→` 在 Wi‑Fi 和电池之间切换，按 `Enter` 进入，`Esc` 返回。
 - Wi‑Fi 一次显示一个网络。用 `↑` `↓` 切换。信号强度由弧线表示。锁代表加密，勾代表已连接，转圈代表正在连接，感叹号代表连接失败或该加密方式暂不支持。
 - 开放网络按 `Enter` 直接连接。WPA/WPA2/WPA3 Personal 网络进入密码框，输入时只显示圆点。`Backspace` 删除，`Esc` 取消，`Enter` 提交并回到列表。WPA3 需要网卡和驱动支持。企业认证和手动输入隐藏 SSID 暂不支持。
-- 15 秒无按键就把画面刷黑。第一键只唤醒，未提交的密码留在内存中，已提交的连接继续。原厂 MINI 的背光接固定 3.3 V，因此刷黑后背光仍有供电。
+- 默认 15 秒无按键就把画面刷黑。第一键只唤醒，未提交的密码留在内存中，已提交的连接继续。设定 `PANEL_IDLE_TIMEOUT=0` 可让画面常亮。原厂 MINI 的背光接固定 3.3 V，因此刷黑后背光仍有供电。
 
 ## Windows 实体屏演示
 
@@ -22,7 +22,7 @@ py preview_windows.py --seconds 120
 
 ## Ubuntu 安装
 
-按下列路径安装，就能直接使用仓库里的 systemd 单元。接入 MSU2 MINI 和一把专用于面板的 USB 键盘。
+按下列路径安装，就能直接使用仓库里的 systemd 单元。接入 MSU2 MINI。需要在面板上选择网络或输入密码时，接入一把专用于面板的 USB 键盘。
 
 ```sh
 sudo apt update
@@ -37,10 +37,10 @@ nmcli -f DEVICE,TYPE,STATE device status
 
 目标 Wi‑Fi 网卡需由 NetworkManager 管理。Ubuntu Server 上如果状态是 `unmanaged`，先检查该网卡的 Netplan `renderer`。主机配置需要切换时，仅调整目标 Wi‑Fi 网卡。以太网、SSH 和其他网络接口可以沿用原来的配置。
 
-用 `sudoedit /etc/default/headless-panel` 保存下面的配置，将键盘路径替换成实际值。进程会独占所选键盘，密码输入因此不会同时进入本机控制台。密码支持美式键位的字母、数字和符号。
+用 `sudoedit /etc/default/headless-panel` 保存下面的配置。使用键盘时，填写实际路径。进程会独占所选键盘，密码输入因此不会同时进入本机控制台。密码支持美式键位的字母、数字和符号。
 
 ```sh
-PANEL_KEYBOARD=/dev/input/by-id/usb-Your_Keyboard-event-kbd
+# PANEL_KEYBOARD=/dev/input/by-id/usb-Your_Keyboard-event-kbd
 # 有多块网卡时，明确指定面板控制哪一块 Wi-Fi 网卡。
 # PANEL_WIFI_INTERFACE=wlan0
 # 有多块小屏时，明确指定串口或 /dev/serial/by-id 下的路径。
@@ -55,6 +55,20 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now headless-panel
 journalctl -u headless-panel -f
 ```
+
+### Raspberry Pi 5
+
+在 Ubuntu 24.04 ARM64 上按上面的步骤安装，并在 `/etc/default/headless-panel` 中使用以下配置。
+
+```sh
+PANEL_WIFI_INTERFACE=wlan0
+PANEL_BATTERY_ENABLED=0
+PANEL_IDLE_TIMEOUT=0
+```
+
+主页持续显示当前连接的 SSID 和信号强度，断开时显示「未连接」。`PANEL_BATTERY_ENABLED=0` 会隐藏电池并停止读取电量文件。省略 `PANEL_KEYBOARD` 时，无需键盘即可在启动后查看状态。配置专用键盘后，按 `Enter` 进入 Wi-Fi 列表，按 `Esc` 返回主页。
+
+更新配置后运行 `sudo systemctl restart headless-panel`。用 `systemctl is-enabled headless-panel` 和 `systemctl is-active headless-panel` 检查开机启用和当前运行状态。
 
 ## 电量接口
 

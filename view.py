@@ -32,6 +32,8 @@ class View:
     total: int = 0
     password_length: int = 0
     phase: int = 0
+    battery_enabled: bool = True
+    active_ssid: str | None = None
 
 
 class Renderer:
@@ -46,7 +48,12 @@ class Renderer:
             return image
         draw = ImageDraw.Draw(image)
 
-        if view.page == "home":
+        if view.page == "home" and not view.battery_enabled:
+            self.text(draw, (10, 8), "Wi-Fi", self.medium)
+            draw.rounded_rectangle((8, 31, 151, 62), 8, PAPER, OUTLINE, 2)
+            wifi(draw, 27, 47, view.signal, small=True)
+            self.ellipsize(draw, (43, 46), view.active_ssid or "未连接", 100, self.medium)
+        elif view.page == "home":
             x = 7 + 76 * view.focus
             draw.rounded_rectangle((x, 7, x + 69, 72), 10, PAPER, OUTLINE, 2)
             wifi(draw, 42, 32, view.signal)
