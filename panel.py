@@ -30,8 +30,7 @@ class Network:
 
 
 class Panel:
-    def __init__(self, *, battery_enabled=True, idle_timeout=SLEEP_SECONDS):
-        self.battery_enabled = battery_enabled
+    def __init__(self, *, idle_timeout=SLEEP_SECONDS):
         self.idle_timeout = idle_timeout
         self.deadline = monotonic() + idle_timeout if idle_timeout else None
         self.page = "home"
@@ -73,7 +72,7 @@ class Panel:
         if self.page == "home":
             if key == "left":
                 self.focus = 0
-            elif key == "right" and self.battery_enabled:
+            elif key == "right":
                 self.focus = 1
             elif key == "enter":
                 self.page = "battery" if self.focus else "networks"
@@ -149,7 +148,6 @@ class Panel:
         ssid = self.password_network.ssid if self.page == "password" else current.ssid if current else None
         return View(
             awake=self.deadline is None or self.deadline > now, page=self.page, focus=self.focus,
-            battery_enabled=self.battery_enabled, active_ssid=active.ssid if active else None,
             signal=active.strength if active else None, battery_present=self.battery_present,
             percent=self.percent, ssid=ssid, strength=current.strength if current else 0,
             secured=bool(current and current.security != "open"), status=status,

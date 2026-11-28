@@ -62,11 +62,12 @@ journalctl -u headless-panel -f
 
 ```sh
 PANEL_WIFI_INTERFACE=wlan0
-PANEL_BATTERY_ENABLED=0
 PANEL_IDLE_TIMEOUT=0
 ```
 
-主页持续显示当前连接的 SSID 和信号强度，断开时显示「未连接」。`PANEL_BATTERY_ENABLED=0` 会隐藏电池并停止读取电量文件。省略 `PANEL_KEYBOARD` 时，无需键盘即可在启动后查看状态。配置专用键盘后，按 `Enter` 进入 Wi-Fi 列表，按 `Esc` 返回主页。
+主页持续显示 Wi-Fi 信号和电池状态。无电池时显示斜线电池图标和「无电池」。省略 `PANEL_KEYBOARD` 时，无需键盘即可在启动后查看状态。配置专用键盘后，按 `Enter` 进入选中的页面，按 `Esc` 返回主页。
+
+只连接一块 MSU2 MINI 时，省略 `PANEL_PORT`。程序按 USB 设备 ID 自动识别小屏，插到其他 USB 口后会重新找到串口。
 
 更新配置后运行 `sudo systemctl restart headless-panel`。用 `systemctl is-enabled headless-panel` 和 `systemctl is-active headless-panel` 检查开机启用和当前运行状态。
 

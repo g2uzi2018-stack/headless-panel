@@ -86,16 +86,17 @@ async def display_loop(panel, renderer, port):
 
 
 async def run(args):
-    panel = Panel(battery_enabled=args.battery_enabled, idle_timeout=args.idle_timeout)
+    panel = Panel(idle_timeout=args.idle_timeout)
     renderer = Renderer(args.font)
     loops = []
     if args.keyboard:
         from keyboard import keyboard_loop
 
         loops.append(keyboard_loop(args.keyboard, panel.key))
-    if args.battery_enabled:
-        loops.append(battery_loop(panel, args.battery_file))
-    await asyncio.gather(wifi_loop(panel, args.wifi_interface), display_loop(panel, renderer, args.port), *loops)
+    await asyncio.gather(
+        wifi_loop(panel, args.wifi_interface), battery_loop(panel, args.battery_file),
+        display_loop(panel, renderer, args.port), *loops,
+    )
 
 
 def main():
@@ -105,17 +106,12 @@ def main():
     parser.add_argument("--wifi-interface", default=os.getenv("PANEL_WIFI_INTERFACE"))
     parser.add_argument("--battery-file", type=Path,
                         default=os.getenv("PANEL_BATTERY_FILE", "/run/headless-panel/battery.json"))
-    parser.add_argument("--battery-enabled", choices=("0", "1"), default=os.getenv("PANEL_BATTERY_ENABLED", "1"),
-                        help="1 enables the battery page and polling, 0 enables Wi-Fi-only mode")
     parser.add_argument("--idle-timeout", type=int, default=os.getenv("PANEL_IDLE_TIMEOUT", str(SLEEP_SECONDS)),
                         help="seconds before blanking the display (0 keeps it on)")
     parser.add_argument("--font", default=os.getenv("PANEL_FONT", DEFAULT_FONT))
     args = parser.parse_args()
     if args.idle_timeout < 0:
         parser.error("--idle-timeout must be non-negative")
-    if args.battery_enabled not in ("0", "1"):
-        parser.error("PANEL_BATTERY_ENABLED must be 0 or 1")
-    args.battery_enabled = args.battery_enabled == "1"
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     asyncio.run(run(args))
 
