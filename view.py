@@ -13,7 +13,7 @@ TRACK = "#adb8c6"
 BLUE = "#1466cd"
 OUTLINE = "#649ce5"
 GREEN = "#18734f"
-RED = "#ad2c31"
+RED = "#d11920"
 
 
 @dataclass(frozen=True)
@@ -73,7 +73,8 @@ class Renderer:
                 elif view.status == "connecting":
                     spinner(draw, 140, 47, view.phase)
                 elif view.status == "failed":
-                    self.text(draw, (140, 47), "!", self.medium, RED, "mm")
+                    draw.rectangle((139, 41, 141, 48), fill=RED)
+                    draw.rectangle((139, 51, 141, 53), fill=RED)
         elif view.page == "password":
             self.ellipsize(draw, (10, 16), view.ssid or "", 106, self.medium)
             self.text(draw, (150, 12), "密码", self.small, MUTED, "ra")

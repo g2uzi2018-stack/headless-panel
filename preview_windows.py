@@ -24,6 +24,12 @@ class DemoWifi:
             Network("guest", "Guest", b"Guest", 31, "open", False),
         ])
 
+    async def connect_saved(self, network):
+        if network.path == "studio":
+            await self.connect(network, "12345678")
+            return True
+        return False
+
     async def connect(self, network, password):
         await asyncio.sleep(1.8)
         if network.security != "open" and password != "12345678":

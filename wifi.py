@@ -32,6 +32,7 @@ NM_ACTIVE_STATE_ACTIVATED = 2
 NM_ACTIVE_STATE_DEACTIVATING = 3
 NM_ACTIVE_STATE_DEACTIVATED = 4
 
+REQUEST_TIMEOUT_SECONDS = 8.0
 ACTIVATION_TIMEOUT_SECONDS = 30.0
 
 _REASON_MESSAGES = {
@@ -243,6 +244,7 @@ class Wifi:
                 strength=strength,
                 security=security,
                 connected=connected,
+                sae_supported=bool(rsn_flags & NM_802_11_AP_SEC_KEY_MGMT_SAE),
             )
 
             existing = deduped.get(candidate.key)
@@ -260,20 +262,71 @@ class Wifi:
             key=lambda net: (not net.connected, -net.strength, net.ssid.casefold(), net.path),
         )
 
-    async def _cleanup_new_connection(
+    async def _find_saved_profile(self, network: Network) -> str | None:
+        device = await self._get_interface(self._device_path, NM_DEVICE_IFACE)
+        allowed = {network.security}
+        if network.sae_supported:
+            allowed.update(("wpa-psk", "sae"))
+        candidates = []
+        for path in await device.get_available_connections():
+            try:
+                profile = await self._get_interface(path, NM_SETTINGS_CONN_IFACE)
+                settings = await profile.call_get_settings()
+            except DBusError as exc:
+                if exc.type in _VANISHED_DBUS_ERRORS:
+                    continue
+                raise
+
+            ssid = settings.get("802-11-wireless", {}).get("ssid")
+            if ssid is None or bytes(ssid.value) != network.raw_ssid:
+                continue
+            key_mgmt = settings.get("802-11-wireless-security", {}).get("key-mgmt")
+            security = key_mgmt.value if key_mgmt else "open"
+            if security not in allowed:
+                continue
+            timestamp = settings.get("connection", {}).get("timestamp")
+            candidates.append((timestamp.value if timestamp else 0, path))
+        return max(candidates)[1] if candidates else None
+
+    async def connect_saved(self, network: Network) -> bool:
+        self._ensure_open()
+        nm = None
+        active_path = None
+        try:
+            profile = await asyncio.wait_for(self._find_saved_profile(network), REQUEST_TIMEOUT_SECONDS)
+            if profile is None:
+                return False
+            nm = await asyncio.wait_for(self._get_interface(NM_PATH, NM_IFACE), REQUEST_TIMEOUT_SECONDS)
+            # Let NetworkManager select a compatible AP, including profiles pinned to a BSSID.
+            active_path = await asyncio.wait_for(
+                nm.call_activate_connection(profile, self._device_path, "/"),
+                REQUEST_TIMEOUT_SECONDS,
+            )
+            await self._require_activation(active_path)
+        except (WifiError, DBusError, asyncio.TimeoutError, asyncio.CancelledError) as exc:
+            if active_path:
+                await self._cleanup_activation(nm, active_path)
+            if isinstance(exc, DBusError):
+                raise WifiError(f"Saved Wi-Fi connection failed: {exc.type}") from exc
+            if isinstance(exc, asyncio.TimeoutError):
+                raise WifiError("Saved Wi-Fi connection timed out") from exc
+            raise
+        return True
+
+    async def _cleanup_activation(
         self,
         nm: ProxyInterface,
-        conn_path: str | None,
         active_conn_path: str | None,
+        new_conn_path: str | None = None,
     ) -> None:
         if active_conn_path and active_conn_path != "/":
             try:
                 await nm.call_deactivate_connection(active_conn_path)
             except DBusError:
                 pass
-        if conn_path and conn_path != "/":
+        if new_conn_path and new_conn_path != "/":
             try:
-                conn_iface = await self._get_interface(conn_path, NM_SETTINGS_CONN_IFACE)
+                conn_iface = await self._get_interface(new_conn_path, NM_SETTINGS_CONN_IFACE)
                 await conn_iface.call_delete()
             except DBusError:
                 pass
@@ -302,6 +355,14 @@ class Wifi:
         finally:
             active_iface.off_state_changed(on_state_changed)
 
+    async def _require_activation(self, active_path: str) -> None:
+        state, reason = await asyncio.wait_for(
+            self._wait_for_activation(active_path), timeout=ACTIVATION_TIMEOUT_SECONDS,
+        )
+        if state != NM_ACTIVE_STATE_ACTIVATED:
+            detail = _REASON_MESSAGES.get(reason, f"reason code {reason}")
+            raise WifiError(f"Wi-Fi connection failed ({detail})")
+
     async def connect(self, network: Network, password: str | None = None) -> None:
         self._ensure_open()
 
@@ -326,25 +387,18 @@ class Wifi:
         try:
             conn_path, active_conn_path, _ = await asyncio.wait_for(
                 nm.call_add_and_activate_connection2(settings, self._device_path, network.path, options),
-                timeout=8,
+                timeout=REQUEST_TIMEOUT_SECONDS,
             )
-            state, reason = await asyncio.wait_for(
-                self._wait_for_activation(active_conn_path), timeout=ACTIVATION_TIMEOUT_SECONDS,
-            )
+            await self._require_activation(active_conn_path)
         except asyncio.TimeoutError as exc:
-            await self._cleanup_new_connection(nm, conn_path, active_conn_path)
+            await self._cleanup_activation(nm, active_conn_path, conn_path)
             raise WifiError("Wi-Fi connection timed out") from exc
         except DBusError as exc:
-            await self._cleanup_new_connection(nm, conn_path, active_conn_path)
+            await self._cleanup_activation(nm, active_conn_path, conn_path)
             raise WifiError(f"Wi-Fi connection failed: {exc.type}") from exc
-        except asyncio.CancelledError:
-            await self._cleanup_new_connection(nm, conn_path, active_conn_path)
+        except (WifiError, asyncio.CancelledError):
+            await self._cleanup_activation(nm, active_conn_path, conn_path)
             raise
-
-        if state != NM_ACTIVE_STATE_ACTIVATED:
-            await self._cleanup_new_connection(nm, conn_path, active_conn_path)
-            detail = _REASON_MESSAGES.get(reason, f"reason code {reason}")
-            raise WifiError(f"Wi-Fi connection failed ({detail})")
 
         try:
             conn_iface = await self._get_interface(conn_path, NM_SETTINGS_CONN_IFACE)

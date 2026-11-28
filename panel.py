@@ -23,6 +23,7 @@ class Network:
     strength: int
     security: str
     connected: bool
+    sae_supported: bool = False
 
     @property
     def key(self) -> tuple[bytes, str]:
@@ -93,12 +94,15 @@ class Panel:
         elif key == "enter" and not network.connected and not self.pending and self.wifi:
             if network.security == "unsupported":
                 self.failed = network.key
-            elif network.security == "open":
-                self.start_join(network, None)
+            elif network.key == self.failed and network.security != "open":
+                self.open_password(network)
             else:
-                self.password_network = network
-                self.password = ""
-                self.page = "password"
+                self.start_join(network, None)
+
+    def open_password(self, network):
+        self.password_network = network
+        self.password = ""
+        self.page = "password"
 
     def password_key(self, key, text):
         if key == "escape":
@@ -125,7 +129,13 @@ class Panel:
 
     async def join(self, wifi, network, password):
         try:
-            await wifi.connect(network, password)
+            if password is not None:
+                await wifi.connect(network, password)
+            elif not await wifi.connect_saved(network):
+                if network.security == "open":
+                    await wifi.connect(network, None)
+                elif self.page == "networks" and self.selected == network.key:
+                    self.open_password(network)
         except WifiError as error:
             logging.info("Wi-Fi activation: %s", error)
             self.failed = network.key
