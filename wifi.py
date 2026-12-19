@@ -5,6 +5,7 @@ import uuid
 
 from dbus_next import BusType, DBusError, Variant
 from dbus_next.aio import MessageBus, ProxyInterface
+from dbus_next.errors import InterfaceNotFoundError
 
 from panel import Network, WifiError
 
@@ -117,15 +118,16 @@ class Wifi:
         if interface is not None and not interface:
             raise WifiError("Wi-Fi interface name must not be empty")
 
+        bus = None
         try:
-            bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
-        except (DBusError, OSError) as exc:
-            raise WifiError(f"Failed to connect to system D-Bus: {exc}") from exc
-
-        try:
+            bus = MessageBus(bus_type=BusType.SYSTEM)
+            await bus.connect()
             device_path, interface = await cls._select_device(bus, interface)
-        except (Exception, asyncio.CancelledError):
-            bus.disconnect()
+        except (Exception, asyncio.CancelledError) as exc:
+            if bus is not None:
+                bus.disconnect()
+            if isinstance(exc, (DBusError, OSError, EOFError)):
+                raise WifiError(f"Failed to open Wi-Fi over system D-Bus: {exc}") from exc
             raise
 
         return cls(bus, device_path, interface)
@@ -138,7 +140,11 @@ class Wifi:
     ) -> ProxyInterface:
         introspection = await bus.introspect(NM_BUS, path)
         proxy = bus.get_proxy_object(NM_BUS, path, introspection)
-        return proxy.get_interface(iface_name)
+        try:
+            return proxy.get_interface(iface_name)
+        except InterfaceNotFoundError as exc:
+            # 枚举后对象消失也可能返回空的接口列表，按已有的 UnknownInterface 处理。
+            raise DBusError("org.freedesktop.DBus.Error.UnknownInterface", str(exc)) from exc
 
     @classmethod
     async def _select_device(cls, bus: MessageBus, interface: str | None) -> tuple[str, str]:
@@ -266,7 +272,8 @@ class Wifi:
         device = await self._get_interface(self._device_path, NM_DEVICE_IFACE)
         allowed = {network.security}
         if network.sae_supported:
-            allowed.update(("wpa-psk", "sae"))
+            # 混合模式已识别为 wpa-psk，纯 SAE 接入点不能复用 PSK 配置。
+            allowed.add("sae")
         candidates = []
         for path in await device.get_available_connections():
             try:
@@ -277,8 +284,13 @@ class Wifi:
                     continue
                 raise
 
-            ssid = settings.get("802-11-wireless", {}).get("ssid")
+            wireless = settings.get("802-11-wireless", {})
+            ssid = wireless.get("ssid")
             if ssid is None or bytes(ssid.value) != network.raw_ssid:
+                continue
+            # 同名的本机热点等配置不用于加入接入点。未设置模式时默认为基础设施模式。
+            mode = wireless.get("mode")
+            if mode and mode.value != "infrastructure":
                 continue
             key_mgmt = settings.get("802-11-wireless-security", {}).get("key-mgmt")
             security = key_mgmt.value if key_mgmt else "open"
@@ -350,6 +362,9 @@ class Wifi:
             if current_state == NM_ACTIVE_STATE_ACTIVATED:
                 return (current_state, 0)
             if current_state in (NM_ACTIVE_STATE_DEACTIVATING, NM_ACTIVE_STATE_DEACTIVATED):
+                # 以查询到的终态为准，保留查询期间已收到的断开原因。
+                if done.done() and done.result()[0] != NM_ACTIVE_STATE_ACTIVATED:
+                    return (current_state, done.result()[1])
                 return (current_state, 0)
             return await done
         finally:

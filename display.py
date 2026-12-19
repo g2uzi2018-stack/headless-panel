@@ -23,12 +23,16 @@ class Display:
         self.link = serial.Serial(port, 921600, rtscts=True, timeout=0.45, write_timeout=1)
         self.previous = None
         self.last_write = 0.0
-        for _ in range(3):
-            self.link.write(HELLO)
-            if self.link.read_until(HELLO, size=512).endswith(HELLO):
-                return
-        self.close()
-        raise serial.SerialException(f"No MSU2 handshake on {port}")
+        try:
+            for _ in range(3):
+                self.link.write(HELLO)
+                if self.link.read_until(HELLO, size=512).endswith(HELLO):
+                    return
+            raise serial.SerialException(f"No MSU2 handshake on {port}")
+        except BaseException:
+            # 构造失败时调用方还拿不到 Display，需在这里释放串口。
+            self.close()
+            raise
 
     def close(self):
         self.link.close()

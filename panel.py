@@ -34,6 +34,7 @@ class Panel:
     def __init__(self, *, idle_timeout=SLEEP_SECONDS):
         self.idle_timeout = idle_timeout
         self.deadline = monotonic() + idle_timeout if idle_timeout else None
+        self.wake_press = False
         self.page = "home"
         self.focus = 0
         self.wifi = None
@@ -53,6 +54,8 @@ class Panel:
         return next((item for item in self.networks if item.key == self.selected), None)
 
     def update_networks(self, networks):
+        if self.failed and any(item.connected and item.key == self.failed for item in networks):
+            self.failed = None
         if self.pending and all(item.key != self.pending.key for item in networks):
             networks = [*networks, self.pending]
         self.networks = networks
@@ -62,11 +65,14 @@ class Panel:
     def key(self, key, text, repeat):
         if self.deadline is not None:
             now = monotonic()
-            if self.deadline <= now:
-                if not repeat:
-                    self.deadline = now + self.idle_timeout
+            # 唤醒键的自动连发仍属同一次按下，下一次按键才执行操作。
+            if not repeat:
+                self.wake_press = self.deadline <= now
+            elif self.deadline <= now:
                 return
             self.deadline = now + self.idle_timeout
+            if self.wake_press:
+                return
         if repeat and key in {"enter", "escape"}:
             return
 
@@ -136,8 +142,8 @@ class Panel:
                     await wifi.connect(network, None)
                 elif self.page == "networks" and self.selected == network.key:
                     self.open_password(network)
-        except WifiError as error:
-            logging.info("Wi-Fi activation: %s", error)
+        except (WifiError, OSError, EOFError, asyncio.TimeoutError) as error:
+            logging.info("Wi-Fi activation: %s", str(error) or type(error).__name__)
             self.failed = network.key
         finally:
             self.pending = None

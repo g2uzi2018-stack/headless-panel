@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import os
+import termios
 from pathlib import Path
 
 from display import Display
@@ -32,19 +33,21 @@ async def wifi_loop(panel, interface):
                     await asyncio.wait_for(panel.scan.wait(), 1)
                 except asyncio.TimeoutError:
                     pass
-        except (OSError, WifiError, asyncio.TimeoutError) as error:
+        except (OSError, EOFError, WifiError, asyncio.TimeoutError) as error:
             message = str(error) or "NetworkManager did not respond"
             if message != last_error:
                 logging.warning("Wi-Fi: %s", message)
                 last_error = message
-            panel.update_networks([])
         finally:
+            # 先撤下失效的网络和连接占位，再等取消完成。任务可能尚未开始执行。
+            wifi, panel.wifi = panel.wifi, None
+            panel.pending = None
+            panel.update_networks([])
             if panel.join_task and not panel.join_task.done():
                 panel.join_task.cancel()
                 await asyncio.gather(panel.join_task, return_exceptions=True)
-            if panel.wifi:
-                panel.wifi.close()
-                panel.wifi = None
+            if wifi:
+                wifi.close()
         await asyncio.sleep(3)
 
 
@@ -75,7 +78,7 @@ async def display_loop(panel, renderer, port):
                 await asyncio.to_thread(display.show, frame)
                 last_error = None
                 await asyncio.sleep(0.1)
-        except OSError as error:
+        except (OSError, termios.error) as error:
             if str(error) != last_error:
                 logging.warning("Display: %s", error)
                 last_error = str(error)
